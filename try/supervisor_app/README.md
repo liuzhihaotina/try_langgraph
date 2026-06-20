@@ -27,10 +27,15 @@ try/supervisor_app/
     │   ├── prompt.py     # SYSTEM_PROMPT
     │   ├── tools.py      # TOOLS（@tool 装饰）
     │   └── agent.py      # AGENT = AgentSpec(...)
-    └── writer_agent/
+    ├── writer_agent/
+    │   ├── __init__.py
+    │   ├── prompt.py
+    │   ├── tools.py
+    │   └── agent.py
+    └── shell_agent/                # 终端命令执行 agent（带安全护栏）
         ├── __init__.py
         ├── prompt.py
-        ├── tools.py
+        ├── tools.py                # run_command(command, cwd?, timeout?)
         └── agent.py
 ```
 
