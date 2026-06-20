@@ -164,14 +164,24 @@ def build_supervisor(
             self.system_prompt = system_prompt
             self.agent_specs = specs
 
-        def invoke(self, user_input: str):
+        def invoke(self, user_input: str, *, prior_messages=None):
+            """运行 supervisor。
+
+            Args:
+                user_input: 本次用户输入。
+                prior_messages: 可选的"历史上下文消息"，会拼到本次
+                    HumanMessage 之前，让 supervisor 看见跨次执行的对话。
+            """
+            prior = list(prior_messages) if prior_messages else []
             return self.graph.invoke(
-                {"messages": [HumanMessage(content=user_input)]},
+                {"messages": prior + [HumanMessage(content=user_input)]},
                 config={"recursion_limit": recursion_limit},
             )
 
-        def final_answer(self, user_input: str) -> str:
-            result = self.invoke(user_input)
+        def final_answer(
+            self, user_input: str, *, prior_messages=None
+        ) -> str:
+            result = self.invoke(user_input, prior_messages=prior_messages)
             for m in reversed(result["messages"]):
                 if isinstance(m, AIMessage) and not getattr(
                     m, "tool_calls", None

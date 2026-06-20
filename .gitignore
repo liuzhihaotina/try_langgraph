@@ -1,4 +1,5 @@
 .env
 .vscode
 try/png
+try/history
 __pycache__

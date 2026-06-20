@@ -12,16 +12,30 @@ LangGraph 最小示例：把 mock_llm 替换成"真正的"OpenAI 兼容 LLM。
        OPENAI_BASE_URL=https://api.deepseek.com/v1
        OPENAI_MODEL=deepseek-chat
 2. 运行：python test.py
+
+历史记录：
+- 每次运行会把对话追加到 try/history/test/<日期>.jsonl
+- 下次启动会自动把最近 N 轮历史作为上下文喂回（默认 10 轮，
+  可用环境变量 HISTORY_MAX_TURNS 控制）
+- 清理：python try/history_store.py clear test
 """
 
 import os
+import sys
+from pathlib import Path
 
 from dotenv import load_dotenv
+from langchain_core.messages import HumanMessage
 from langchain_openai import ChatOpenAI
 from langgraph.graph import StateGraph, MessagesState, START, END
 
-# 读取 .env 里的配置
-load_dotenv()
+# 让本脚本无论从哪里运行，都能 import 到同目录的 history_store
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from history_store import append_session, load_history_messages  # noqa: E402
+
+# 读取 .env 里的配置（优先用项目根目录的 .env）
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+load_dotenv()  # 兜底：当前工作目录
 
 API_KEY = os.getenv("OPENAI_API_KEY")
 BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
@@ -58,12 +72,20 @@ graph.add_edge("chat_llm", END)
 app = graph.compile()
 
 
+HISTORY_SOURCE = "test"
+
+
 if __name__ == "__main__":
     user_input = "打印当前环境变量OPENAI_BASE_URL的值"
     print(f"[user] {user_input}\n")
 
+    # 载入跨次执行的历史，拼到本次 messages 之前
+    prior = load_history_messages(HISTORY_SOURCE)
+    if prior:
+        print(f"[history] 载入 {len(prior)} 条历史消息作为上下文\n")
+
     result = app.invoke(
-        {"messages": [{"role": "user", "content": user_input}]}
+        {"messages": prior + [HumanMessage(content=user_input)]}
     )
 
     print("=== 消息列表 ===")
@@ -71,3 +93,11 @@ if __name__ == "__main__":
         role = getattr(m, "type", None) or m.get("role")
         content = getattr(m, "content", None) or m.get("content")
         print(f"[{role}] {content}")
+
+    # 落盘本次会话，供下次启动复用
+    path = append_session(
+        HISTORY_SOURCE,
+        user_input=user_input,
+        messages=result["messages"],
+    )
+    print(f"\n[history] 本次会话已追加到 {path}")

@@ -17,6 +17,7 @@ LangGraph 官方 ReAct/Tool-calling Agent 完整可运行示例。
 """
 
 import os
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -25,11 +26,17 @@ from langchain_core.tools import tool
 from langchain_openai import ChatOpenAI
 from langgraph.graph import END, START, MessagesState, StateGraph
 
+# 让本脚本无论从哪里运行，都能 import 到同目录的 history_store
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from history_store import append_session, load_history_messages  # noqa: E402
+
 # ---------------------------------------------------------------------------
 # 0) 读取上一级目录的 .env
 # ---------------------------------------------------------------------------
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
+
+HISTORY_SOURCE = "test2"
 
 API_KEY = os.getenv("OPENAI_API_KEY")
 BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
@@ -149,9 +156,24 @@ def save_graph_png(filename: str = "agent_graph.png") -> None:
 if __name__ == "__main__":
     save_graph_png("agent_graph.png")
 
-    messages = [HumanMessage(content="56的3次幂是多少？")]
+    user_input = "56的3次幂是多少？"
+
+    # 载入跨次执行的历史，拼到本次 messages 之前
+    prior = load_history_messages(HISTORY_SOURCE)
+    if prior:
+        print(f"[history] 载入 {len(prior)} 条历史消息作为上下文")
+
+    messages = prior + [HumanMessage(content=user_input)]
     result = agent.invoke({"messages": messages})
 
     print("\n=== 对话过程 ===")
     for m in result["messages"]:
         m.pretty_print()
+
+    # 落盘本次会话，供下次启动复用
+    path = append_session(
+        HISTORY_SOURCE,
+        user_input=user_input,
+        messages=result["messages"],
+    )
+    print(f"\n[history] 本次会话已追加到 {path}")
