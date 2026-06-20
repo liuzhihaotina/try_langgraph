@@ -32,11 +32,25 @@ try/supervisor_app/
     │   ├── prompt.py
     │   ├── tools.py
     │   └── agent.py
-    └── shell_agent/                # 终端命令执行 agent（带安全护栏）
+    ├── shell_agent/                # 终端命令执行 agent（带安全护栏）
+    │   ├── __init__.py
+    │   ├── prompt.py
+    │   ├── tools.py                # run_command(command, cwd?, timeout?)
+    │   └── agent.py
+    ├── human_input_agent/          # 交互式问答 agent（终端 input()）
+    │   ├── __init__.py
+    │   ├── prompt.py
+    │   ├── tools.py                # ask_human(prompt)
+    │   └── agent.py
+    └── pipeline_agent/             # 固定流水线编排 agent
         ├── __init__.py
         ├── prompt.py
-        ├── tools.py                # run_command(command, cwd?, timeout?)
-        └── agent.py
+        ├── tools.py                # read_command_file / list_pipelines / run_pipelines
+        ├── pipelines.py            # 流水线注册表
+        ├── agent.py
+        ├── scripts/                # 三个示例脚本：pipeline_1.py / 2.py / 3.sh
+        ├── commands/               # 示例 .txt 指令（demo.txt）
+        └── logs/                   # 每次执行落盘的时间戳 .log
 ```
 
 ## 运行
@@ -65,6 +79,44 @@ python -m try.supervisor_app.main "帮我算 12 的 3 次幂，并写一段 50 �
 ```bash
 python try/supervisor_app/main.py "..."
 ```
+
+### 跳过 supervisor，直跑某个子 agent（调试 / 省 LLM 调用）
+
+```bash
+# 直接把整段 query 喂给 pipeline_agent
+python try/supervisor_app/main.py --direct=pipeline \
+  "执行固定流水线，要求在 try/supervisor_app/agents/pipeline_agent/commands/demo.txt"
+
+# 直接调 shell_agent / writer_agent / math_agent / human_input
+python try/supervisor_app/main.py --direct=shell "看一下当前项目根目录有哪些文件"
+```
+
+适用场景：单 agent 调试、规避 OpenAI 兼容服务的速率限制（少一半 LLM 调用）。
+
+### pipeline_agent 用法
+
+1. 在 `agents/pipeline_agent/commands/` 放一个 `.txt`，描述执行要求，例如：
+   ```
+   执行流水线2、3、1，其中流水线2直接执行、无需额外入参，
+   流水线3的入参为当前时间戳的字符串，流水线1的入参为"这是一个测试"
+   ```
+2. 触发：
+   ```bash
+   python try/supervisor_app/main.py --direct=pipeline \
+     "执行固定流水线，要求在 try/supervisor_app/agents/pipeline_agent/commands/demo.txt"
+   ```
+3. 结果：`agents/pipeline_agent/logs/<timestamp>.log` 落盘，
+   头部记录原始 `.txt` 内容 + 解析出的执行计划，下面是每一步的
+   `cmd / returncode / stdout / stderr`。
+4. 想新增/修改流水线：编辑 `agents/pipeline_agent/pipelines.py` 的
+   `PIPELINES` 字典，并在 `scripts/` 下放对应脚本。
+
+> Windows 备注：
+> - 跑 `.sh` 流水线需要 Git Bash（已在 `tools.py` 的 `_BASH_CANDIDATES`
+>   里写死了优先级；如路径不同请改之），**不会**用 `C:\Windows\System32\bash.exe`
+>   （那是 WSL launcher，处理 Windows 绝对路径会出错）。
+> - 跑 Python 子脚本时强制设置了 `PYTHONUTF8=1` / `PYTHONIOENCODING=utf-8`，
+>   避免中文 stdout 被 GBK 编码搞乱。
 
 ## 新增 / 删除 / 更换 worker agent
 

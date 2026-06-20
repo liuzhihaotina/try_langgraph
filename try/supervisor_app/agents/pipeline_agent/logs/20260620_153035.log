@@ -1,0 +1,40 @@
+======================================================================
+[meta] timestamp     : 2026-06-20T15:30:35
+[meta] log_file      : D:\_tina\learning\AI_project\base_agent\langgraph_v1\try\supervisor_app\agents\pipeline_agent\logs\20260620_153035.log
+[meta] command_text  : (原始 .txt 内容)
+----- BEGIN command_text -----
+执行流水线2、3、1，其中流水线2直接执行、无需额外入参，流水线3的入参为当前时间戳的字符串，流水线1的入参为"这是一个测试"
+----- END   command_text -----
+
+[plan] 解析后的执行计划：
+  1. 2  arg=None
+  2. 3  arg='2026-02-14 12:00:00'
+  3. 1  arg='这是一个测试'
+======================================================================
+
+----- step 1: pipeline '2' -----
+[cmd] ['C:\\Users\\liuzh\\AppData\\Local\\Programs\\Python\\Python311\\python.exe', 'D:\\_tina\\learning\\AI_project\\base_agent\\langgraph_v1\\try\\supervisor_app\\agents\\pipeline_agent\\scripts\\pipeline_2.py']
+[returncode] 0
+[stdout]
+[pipeline_2] python = 3.11.0
+[pipeline_2] cwd    = D:\_tina\learning\AI_project\base_agent\langgraph_v1\try\supervisor_app\agents\pipeline_agent
+[stderr]
+
+----- step 2: pipeline '3' -----
+[cmd] ['D:\\Soft\\gitbash\\Git\\bin\\bash.exe', 'D:\\_tina\\learning\\AI_project\\base_agent\\langgraph_v1\\try\\supervisor_app\\agents\\pipeline_agent\\scripts\\pipeline_3.sh', '2026-02-14 12:00:00']
+[returncode] 0
+[stdout]
+[pipeline_3] now = 2026-06-20 15:30:35
+[pipeline_3] msg = 2026-02-14 12:00:00
+[stderr]
+
+----- step 3: pipeline '1' -----
+[cmd] ['C:\\Users\\liuzh\\AppData\\Local\\Programs\\Python\\Python311\\python.exe', 'D:\\_tina\\learning\\AI_project\\base_agent\\langgraph_v1\\try\\supervisor_app\\agents\\pipeline_agent\\scripts\\pipeline_1.py', '这是一个测试']
+[returncode] 0
+[stdout]
+[pipeline_1] received arg = '这是一个测试'
+[pipeline_1] length = 6
+[stderr]
+
+======================================================================
+[done] all steps finished
