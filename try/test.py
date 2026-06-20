@@ -59,7 +59,7 @@ app = graph.compile()
 
 
 if __name__ == "__main__":
-    user_input = "用一句话介绍 LangGraph，并且回复一首关于编程的诗。"
+    user_input = "打印当前环境变量OPENAI_BASE_URL的值"
     print(f"[user] {user_input}\n")
 
     result = app.invoke(
