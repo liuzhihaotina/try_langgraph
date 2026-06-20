@@ -1,3 +1,4 @@
 .env
 .vscode
 try/png
+__pycache__
