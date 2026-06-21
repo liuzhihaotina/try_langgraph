@@ -25,6 +25,8 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 
 from .agent_spec import AgentSpec
 from .config import build_llm
+from .tools import discover_tools
+
 
 
 # ---------------------------------------------------------------------------
@@ -53,20 +55,30 @@ def _make_handoff_tool(spec: AgentSpec) -> StructuredTool:
 # ---------------------------------------------------------------------------
 _DEFAULT_SUPERVISOR_PROMPT = """你是一个多智能体团队的 supervisor。
 
-你**自己不直接回答专业问题**，而是通过调用形如 `transfer_to_<agent>` 的工具，
-把任务派发给最合适的下属 agent。规则：
+你有两类工具可用：
 
-1. 收到用户请求后，先判断需要哪个/哪些 agent。
+A. **handoff 工具**（形如 `transfer_to_<agent>`）：把复杂/专业子任务派给下属 agent。
+B. **公共工具**（来自 `tools/` 包）：可以由你直接调用的轻量原子工具，
+   不需要经过下属 agent，省一次 LLM 调用。
+
+规则：
+
+1. 收到用户请求后，先判断要用 handoff 还是直接调用公共工具：
+   - 简单、单步、原子的需求（如"测试一下工具"、ping、读时间等）→ 直接用公共工具。
+   - 多步推理 / 专业领域 / 需要内部上下文 → 用 handoff 派给对应 agent。
 2. 每次调用 handoff 工具时，`task` 参数必须是**完整且自包含**的指令，
    包含所有上下文（不要让 sub-agent 看不到原始问题）。
-3. 一个 agent 处理完后，根据其返回结果决定：
-   - 还需要调用其它 agent / 同一个 agent 继续 → 再发 tool_call。
+3. 一个 agent / 工具处理完后，根据其返回结果决定：
+   - 还需要继续调用其它工具 / agent → 再发 tool_call。
    - 已经足够回答用户 → 直接给出最终答复（不要再发 tool_call）。
-4. 不要捏造结果；如果 sub-agent 报错或信息不足，向用户说明情况。
+4. 不要捏造结果；如果工具或 sub-agent 报错或信息不足，向用户说明情况。
 5. 你最终对用户的回答必须是清晰、完整的中文（除非用户用其他语言提问）。
 
-当前可用的 agent 列表如下：
+当前可用的下属 agent 列表如下：
 {agent_list}
+
+当前可由你直接调用的公共工具列表如下：
+{tool_list}
 """
 
 
@@ -75,6 +87,15 @@ def _format_agent_list(specs: Dict[str, AgentSpec]) -> str:
     for name, spec in specs.items():
         lines.append(f"- {name}: {spec.description}")
     return "\n".join(lines) if lines else "(无)"
+
+
+def _format_tool_list(tools) -> str:
+    lines = []
+    for t in tools:
+        desc = (t.description or "").strip().splitlines()[0] if t.description else ""
+        lines.append(f"- {t.name}: {desc}")
+    return "\n".join(lines) if lines else "(无)"
+
 
 
 # ---------------------------------------------------------------------------
@@ -97,17 +118,19 @@ def build_supervisor(
         raise RuntimeError("没有注册任何 worker agent，无法构造 supervisor。")
 
     handoff_tools = [_make_handoff_tool(s) for s in specs.values()]
-    tools_by_name = {t.name: t for t in handoff_tools}
+    common_tools = discover_tools()  # tools/ 下的公共工具，供 supervisor 直接调用
+    all_tools = handoff_tools + common_tools
+    tools_by_name = {t.name: t for t in all_tools}
 
     system_prompt = _DEFAULT_SUPERVISOR_PROMPT.format(
-        agent_list=_format_agent_list(specs)
+        agent_list=_format_agent_list(specs),
+        tool_list=_format_tool_list(common_tools),
     )
     if extra_prompt:
         system_prompt += "\n\n额外要求：\n" + extra_prompt
 
-    llm = build_llm(model=model, temperature=temperature).bind_tools(
-        handoff_tools
-    )
+    llm = build_llm(model=model, temperature=temperature).bind_tools(all_tools)
+
 
     def llm_call(state: MessagesState):
         msgs: List[BaseMessage] = [SystemMessage(content=system_prompt)] + list(
@@ -123,7 +146,7 @@ def build_supervisor(
             if tool is None:
                 outs.append(
                     ToolMessage(
-                        content=f"未知 handoff 工具: {call['name']}",
+                        content=f"未知工具: {call['name']}",
                         name=call["name"],
                         tool_call_id=call["id"],
                     )
@@ -132,7 +155,8 @@ def build_supervisor(
             try:
                 result = tool.invoke(call["args"])
             except Exception as e:
-                result = f"sub-agent 执行出错: {e!r}"
+                result = f"工具执行出错: {e!r}"
+
             outs.append(
                 ToolMessage(
                     content=str(result),

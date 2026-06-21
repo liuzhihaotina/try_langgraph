@@ -20,7 +20,11 @@ try/supervisor_app/
 ├── react_agent.py        # 通用 ReAct/Tool-Calling worker 构造器
 ├── supervisor.py         # Supervisor graph + handoff 工具生成
 ├── main.py               # 入口脚本
+├── tools/                # 公共工具包：supervisor 直接绑定 + sub-agent 可复用
+│   ├── __init__.py       # discover_tools() 自动扫描
+│   └── test_tool.py      # 示例：say_test，返回"这是一个测试"
 └── agents/               # 所有 worker agent 都放这里
+
     ├── __init__.py
     ├── math_agent/
     │   ├── __init__.py
@@ -109,3 +113,47 @@ python try/supervisor_app/main.py "..."
 - **统一 LLM 工厂**：所有模型都从 `config.build_llm()` 出来，
   改一个地方就能换模型/服务商。
 - **自动发现**：新加 agent 不用动 supervisor / main / registry。
+
+## 公共工具（tools/）
+
+`tools/` 用于放可以**被 supervisor LLM 直接调用**的轻量、原子工具
+（不需要包装成一个 worker agent 的那种）。
+
+- 启动时，`build_supervisor()` 会调用 `tools.discover_tools()`
+  自动扫描该目录下所有 `@tool` 装饰过的工具，
+  和 `transfer_to_<agent>` handoff 工具一起 `bind_tools` 给 supervisor LLM。
+- Supervisor 在系统 prompt 里能看到这些工具的名字 / 简介，并据此决定
+  「自己直接调」还是「派给某个 agent」。
+- sub-agent 想复用同一个工具，直接在自己的 `tools.py` 里 import 即可：
+
+  ```python
+  from ...tools.test_tool import say_test
+  TOOLS = [say_test, ...]
+  ```
+
+### 新增一个公共工具
+
+1. 在 `tools/` 下新建 `xxx_tool.py`。
+2. 用 `@tool` 装饰函数；**docstring 要写清楚"什么时候该调用我"**，
+   因为这段会直接进 LLM 的工具 schema：
+
+   ```python
+   from langchain_core.tools import tool
+
+   @tool
+   def now() -> str:
+       """Return the current local time. Call this when user asks for time."""
+       from datetime import datetime
+       return datetime.now().isoformat()
+   ```
+
+3. 不需要改其它任何文件，重启即可生效。
+4. 临时禁用某个工具：文件名前面加下划线，比如 `_now.py`。
+
+### 示例：say_test
+
+`tools/test_tool.py` 里的 `say_test()` 用于链路 smoke-test，
+对用户说"测试一下工具"之类的话，supervisor 会直接调用它并返回
+"这是一个测试"，全程只有 2 次 LLM 调用，不经过任何 worker agent。
+
+
